@@ -1,0 +1,547 @@
+---
+title: "R Notebook"
+output: html_notebook
+editor_options: 
+  markdown: 
+    wrap: 72
+---
+
+This is an [R Markdown](http://rmarkdown.rstudio.com) Notebook. When you
+execute code within the notebook, the results appear beneath the code.
+
+Try executing this chunk by clicking the *Run* button within the chunk
+or by placing your cursor inside it and pressing *Ctrl+Shift+Enter*.
+
+```{r}
+aflatoxin_2019_model <- readRDS("aflatoxin_2019_model.rds")
+```
+
+Model Information
+
+```{r}
+summary(aflatoxin_2019_model)
+```
+
+Predicted and Actual Aflatoxin Concentration
+
+```{r}
+pred_log10 <- predict(aflatoxin_2019_model)
+pred_aflatoxin_ppb <- 10^pred_log10
+
+results <- data.frame(
+  observed_log10 = all_preds_maizemask_mill$af_log10ppb,
+  predicted_log10 = predict(aflatoxin_2019_model)
+)
+
+results$observed_ppb <- 10^results$observed_log10
+results$predicted_ppb <- 10^results$predicted_log10
+
+head(results)
+```
+
+Actual VS Predicted Plot
+
+```{r}
+library(ggplot2)
+
+# Data actually used by the fitted model
+mf <- model.frame(aflatoxin_2019_model)
+
+results <- data.frame(
+  observed_log10 = mf$af_log10ppb,
+
+  # Prediction including the village random effect
+  predicted_log10 = predict(aflatoxin_2019_model),
+
+  # Prediction using ONLY NIR + NDVI + soil
+  predicted_fixed_log10 = predict(
+    aflatoxin_2019_model,
+    re.form = NA
+  ),
+
+  village = mf$mill_village
+)
+
+# Convert log10 concentrations back to ppb
+results$observed_ppb <- 10^results$observed_log10
+results$predicted_ppb <- 10^results$predicted_log10
+results$predicted_fixed_ppb <- 10^results$predicted_fixed_log10
+
+head(results)
+```
+
+```{r}
+ggplot(
+  results,
+  aes(x = observed_log10,
+      y = predicted_log10)
+) +
+  geom_point(size = 2) +
+
+  # Perfect prediction line
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    linetype = "dashed"
+  ) +
+
+  labs(
+    title = "Observed vs Predicted Aflatoxin",
+    subtitle = "2019 Kongwa mixed-effects model",
+    x = "Observed log10 aflatoxin (ppb)",
+    y = "Predicted log10 aflatoxin (ppb)"
+  ) +
+
+  theme_bw()
+```
+
+```{r}
+
+ggplot(
+  results,
+  aes(x = observed_ppb,
+      y = predicted_ppb)
+) +
+  geom_point(size = 2) +
+
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    linetype = "dashed"
+  ) +
+
+  # Regulatory threshold = 10 ppb
+  geom_vline(
+    xintercept = 10,
+    linetype = "dotted"
+  ) +
+
+  geom_hline(
+    yintercept = 10,
+    linetype = "dotted"
+  ) +
+
+  scale_x_log10() +
+  scale_y_log10() +
+
+  labs(
+    title = "Observed vs Predicted Aflatoxin Concentration",
+    subtitle = "Dashed = perfect prediction; dotted = 10 ppb threshold",
+    x = "Observed aflatoxin (ppb)",
+    y = "Predicted aflatoxin (ppb)"
+  ) +
+
+  theme_bw()
+
+
+```
+
+Residual Plot
+
+```{r}
+results$residual <- results$observed_log10 - results$predicted_log10
+```
+
+```{r}
+ggplot(
+  results,
+  aes(x = predicted_log10,
+      y = residual)
+) +
+  geom_point(size = 2) +
+
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed"
+  ) +
+
+  labs(
+    title = "Residual Plot",
+    x = "Predicted log10 aflatoxin",
+    y = "Residual"
+  ) +
+
+  theme_bw()
+```
+
+```{r}
+# ls pattern command just retrieves a list of global objects with pca in their name
+ls(pattern = "pca")
+```
+
+```{r}
+summary(savgol_snv_input_pca)
+```
+
+```{r}
+summary(ndvi_19_dekad_pca)
+```
+
+Find the highest contributors in each section - NIR PC1 and NDVI PC3
+(Identified by the paper to be the most significant contributors to
+Aflatoxin concentration - based on coefficient)
+
+# NIR PC1 - Breakdown
+
+```{r}
+nir_pc1 <- savgol_snv_input_pca$rotation[, 1]
+
+sort(
+  abs(nir_pc1),
+  decreasing = TRUE
+)[1:20]
+
+nir_pc1_table <- data.frame(
+  wavelength = rownames(savgol_snv_input_pca$rotation),
+  loading = savgol_snv_input_pca$rotation[, 1]
+)
+
+nir_pc1_table[
+  order(abs(nir_pc1_table$loading), decreasing = TRUE),
+][1:20, ]
+```
+
+# NDVI PC3 - Breakdown
+
+```{r}
+ndvi_pc3 <- ndvi_19_dekad_pca$rotation[, 3]
+
+data.frame(
+  period = rownames(ndvi_19_dekad_pca$rotation),
+  loading = ndvi_pc3
+)
+
+ndvi_pc3_table <- data.frame(
+  period = rownames(ndvi_19_dekad_pca$rotation),
+  loading = ndvi_19_dekad_pca$rotation[, 3]
+)
+
+ndvi_pc3_table[
+  order(abs(ndvi_pc3_table$loading), decreasing = TRUE),
+]
+```
+
+```{r}
+nir_pc1_table[
+  order(abs(nir_pc1_table$loading), decreasing = TRUE),
+][1:20, ]
+```
+
+```{r}
+ndvi_pc3_table[
+  order(abs(ndvi_pc3_table$loading), decreasing = TRUE),
+]
+```
+
+Plotting the entire NIR PC1 Spectrum
+
+```{r}
+nir_pc1_table <- data.frame(
+  wavelength =
+    as.numeric(rownames(savgol_snv_input_pca$rotation)),
+  loading =
+    savgol_snv_input_pca$rotation[, 1]
+)
+
+ggplot(
+  nir_pc1_table,
+  aes(x = wavelength, y = loading)
+) +
+  geom_line(linewidth = 1) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "NIR PC1 Spectral Loadings",
+    subtitle = "Significant predictor of 2019 aflatoxin",
+    x = "Wavelength (nm)",
+    y = "PC1 loading"
+  ) +
+  theme_bw()
+```
+
+Plotting NDVI PC3 with real dates
+
+```{r}
+ndvi_pc3_table <- data.frame(
+  period = rownames(ndvi_19_dekad_pca$rotation),
+  loading = ndvi_19_dekad_pca$rotation[, 3]
+)
+
+# Convert encoded names to readable dates
+ndvi_pc3_table$date_label <- c(
+  "Dec 1-10",
+  "Dec 11-20",
+  "Dec 21-31",
+  "Jan 1-10",
+  "Jan 11-20",
+  "Jan 21-31",
+  "Feb 1-10",
+  "Feb 11-20",
+  "Feb 21-28",
+  "Mar 1-10",
+  "Mar 11-20",
+  "Mar 21-31",
+  "Apr 1-10",
+  "Apr 11-20",
+  "Apr 21-30",
+  "May 1-10",
+  "May 11-20",
+  "May 21-31"
+)
+
+library(ggplot2)
+
+ggplot(
+  ndvi_pc3_table,
+  aes(
+    x = factor(date_label, levels = date_label),
+    y = loading,
+    group = 1
+  )
+) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "What Does NDVI PC3 Represent?",
+    subtitle = "2018–2019 maize growing season",
+    x = "Growing-season period",
+    y = "NDVI PC3 loading"
+  ) +
+  theme_bw() +
+  theme(
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    )
+  )
+```
+
+#Interpreting NDVI PC3
+
+What this code is doing is interpreting NDVI PC3 in real-world terms. We
+already know from the regression that: $$
+\text{NDVI PC3 coefficient}=-0.188
+$$ and that it is a significant predictor of aflatoxin. But PC3 by
+itself is abstract. This code asks: What does a high versus low NDVI-PC3
+score actually look like across the maize growing season?
+
+Specifically, the code: 1. takes the exact 18 NDVI measurements used to
+build the PCA, 2. gets each grain mill's NDVI-PC3 score, 3. splits the
+88 mills into Low, Middle, and High PC3 groups, 4. calculates the
+average actual NDVI for each group at each 10-day period, 5. plots those
+seasonal NDVI curves from December 2018 to May 2019. So this plot is not
+another prediction model. It is an interpretability plot to help explain
+what the significant NDVI PC3 feature represents physically.
+
+```{r}
+ndvi_19_dekad_pca <- prcomp(
+  all_preds_maizemask_mill[, grep("ndvi", colnames(all_preds_maizemask_mill))],
+  center = TRUE,
+  scale. = TRUE
+)
+
+# Exact original variables used to construct the NDVI PCA
+ndvi_names <- rownames(ndvi_19_dekad_pca$rotation)
+ndvi_names <- ndvi_names[1:18]
+
+ndvi_names
+
+ndvi_raw <- all_preds_maizemask_mill[
+  , ndvi_names,
+  drop = FALSE
+]
+
+dim(ndvi_raw)
+
+```
+
+```{r}
+pc3_scores <- ndvi_19_dekad_pca$x[, 3]
+length(pc3_scores)
+summary(pc3_scores)
+```
+
+```{r}
+q <- quantile(
+  pc3_scores,
+  probs = c(1/3, 2/3)
+)
+
+pc3_group <- cut(
+  pc3_scores,
+  breaks = c(-Inf, q[1], q[2], Inf),
+  labels = c(
+    "Low PC3",
+    "Middle PC3",
+    "High PC3"
+  )
+)
+
+table(pc3_group)
+```
+
+```{r}
+date_lookup <- c(
+  "ndvi_dekad_1834" = "Dec 1-10",
+  "ndvi_dekad_1835" = "Dec 11-20",
+  "ndvi_dekad_1836" = "Dec 21-31",
+
+  "ndvi_dekad_1901" = "Jan 1-10",
+  "ndvi_dekad_1902" = "Jan 11-20",
+  "ndvi_dekad_1903" = "Jan 21-31",
+
+  "ndvi_dekad_1904" = "Feb 1-10",
+  "ndvi_dekad_1905" = "Feb 11-20",
+  "ndvi_dekad_1906" = "Feb 21-28",
+
+  "ndvi_dekad_1907" = "Mar 1-10",
+  "ndvi_dekad_1908" = "Mar 11-20",
+  "ndvi_dekad_1909" = "Mar 21-31",
+
+  "ndvi_dekad_1910" = "Apr 1-10",
+  "ndvi_dekad_1911" = "Apr 11-20",
+  "ndvi_dekad_1912" = "Apr 21-30",
+
+  "ndvi_dekad_1913" = "May 1-10",
+  "ndvi_dekad_1914" = "May 11-20",
+  "ndvi_dekad_1915" = "May 21-31"
+)
+
+ndvi_long <- data.frame(
+  mill = rep(
+    seq_len(nrow(ndvi_raw)),
+    times = ncol(ndvi_raw)
+  ),
+
+  variable = rep(
+    colnames(ndvi_raw),
+    each = nrow(ndvi_raw)
+  ),
+
+  ndvi = as.vector(
+    as.matrix(ndvi_raw)
+  ),
+
+  PC3_group = rep(
+    pc3_group,
+    times = ncol(ndvi_raw)
+  )
+)
+
+ndvi_long$period <-
+  date_lookup[ndvi_long$variable]
+
+ndvi_long$period <- factor(
+  ndvi_long$period,
+  levels = date_lookup
+)
+
+
+ndvi_summary <- aggregate(
+  ndvi ~ period + PC3_group,
+  data = ndvi_long,
+  FUN = mean,
+  na.rm = TRUE
+)
+```
+
+
+```{r}
+library(ggplot2)
+
+ggplot(
+  ndvi_summary,
+  aes(
+    x = period,
+    y = ndvi,
+    group = PC3_group,
+    linetype = PC3_group
+  )
+) +
+
+  geom_line(
+    linewidth = 1.2
+  ) +
+
+  geom_point(
+    size = 2.5
+  ) +
+
+  labs(
+    title = "Actual NDVI Trajectories by NDVI PC3 Score",
+    subtitle = "2018-2019 maize growing season",
+    x = "Growing-season period",
+    y = "Mean NDVI",
+    linetype = "NDVI PC3 group"
+  ) +
+
+  theme_bw() +
+
+  theme(
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    )
+  )
+```
+
+
+
+
+```{r}
+pc3_aflatoxin <- data.frame(
+  PC3 = pc3_scores,
+  aflatoxin_log10 =
+    all_preds_maizemask_mill$af_log10ppb
+)
+
+pc3_aflatoxin$aflatoxin_ppb <-
+  10^pc3_aflatoxin$aflatoxin_log10
+
+ggplot(
+  pc3_aflatoxin,
+  aes(
+    x = PC3,
+    y = aflatoxin_ppb
+  )
+) +
+
+  geom_point(
+    size = 2.5
+  ) +
+
+  geom_smooth(
+    method = "lm",
+    se = TRUE
+  ) +
+
+  scale_y_log10() +
+
+  labs(
+    title = "NDVI PC3 vs Aflatoxin Concentration",
+    subtitle = "2019 grain-mill observations",
+    x = "NDVI PC3 score",
+    y = "Aflatoxin concentration (ppb, log scale)"
+  ) +
+
+  theme_bw()
+```
+
+
+Add a new chunk by clicking the *Insert Chunk* button on the toolbar or
+by pressing *Ctrl+Alt+I*.
+
+When you save the notebook, an HTML file containing the code and output
+will be saved alongside it (click the *Preview* button or press
+*Ctrl+Shift+K* to preview the HTML file).
+
+The preview shows you a rendered HTML copy of the contents of the
+editor. Consequently, unlike *Knit*, *Preview* does not run any R code
+chunks. Instead, the output of the chunk when it was last run in the
+editor is displayed.
